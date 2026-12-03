@@ -458,6 +458,7 @@ public:
         }
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
         setProperty("OfflineInputProbe",true);
+        registerService();
         native_hid_input_observed(2,0);
         timer->setTimeoutMS(1000);return true;
     }
