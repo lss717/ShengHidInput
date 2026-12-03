@@ -499,27 +499,7 @@ extern "C" void native_hid_live_checkpoint(IOService *device) {
             }
             OSSafeReleaseNULL(it);
         }
-        unsigned candidates=0,matches=0;
-        OSDictionary *ifaceMatch=IOService::serviceMatching("IOHIDInterface");
-        OSPtr<OSIterator> ifaces=ifaceMatch?IOService::getMatchingServices(ifaceMatch):nullptr;
-        if(ifaces) while(OSObject *object=ifaces->getNextObject()) {
-            IORegistryEntry *entry=OSDynamicCast(IORegistryEntry,object);
-            if(!entry)continue;++candidates;
-            const OSMetaClass *meta=entry->getMetaClass();
-            IOLog("TOUCH19 iface name=%s class=%s\n",entry->getName(),meta?meta->getClassName():"-");
-        }
-        OSSafeReleaseNULL(ifaceMatch);
-        OSDictionary *eventMatch=IOService::serviceMatching("IOHIDEventDriver");
-        OSPtr<OSIterator> drivers=eventMatch?IOService::getMatchingServices(eventMatch):nullptr;
-        if(drivers) while(OSObject *object=drivers->getNextObject()) {
-            IORegistryEntry *entry=OSDynamicCast(IORegistryEntry,object);
-            if(!entry)continue;++matches;
-            const OSMetaClass *meta=entry->getMetaClass();
-            IORegistryEntry *parent=entry->getParentEntry(gIOServicePlane);
-            IOLog("TOUCH19 driver name=%s class=%s parent=%s parent-class=%s\n",entry->getName(),meta?meta->getClassName():"-",parent?parent->getName():"-",parent&&parent->getMetaClass()?parent->getMetaClass()->getClassName():"-");
-        }
-        OSSafeReleaseNULL(eventMatch);
-        IOLog("TOUCH19 checkpoint n=%u driver-load=%d desc=%u/%u start=%u provider=%s children=%u ifaces=%u drivers=%u\n",checkpointCount,driverLoad,hidDescriptorCalls,hidDescriptorBytes,hidStartCalls,hidProviderClass,children,candidates,matches);
+        IOLog("TOUCH19 checkpoint n=%u driver-load=%d desc=%u/%u start=%u provider=%s children=%u\n",checkpointCount,driverLoad,hidDescriptorCalls,hidDescriptorBytes,hidStartCalls,hidProviderClass,children);
     }
     __asm__ volatile("" ::: "memory");
 }
