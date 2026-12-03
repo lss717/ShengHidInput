@@ -14,6 +14,7 @@
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSIterator.h>
 #include <pexpert/pexpert.h>
@@ -390,7 +391,8 @@ class NativeHidInput : public IOHIDDevice {
     static void tick(OSObject *owner,IOTimerEventSource *source) {
         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return;
         native_hid_live_checkpoint(self);
-        if(self->touchOnly){self->hasEventDriverCached();source->setTimeoutMS(1000);return;}
+        if(self->touchEnabled || self->touchOnly)self->hasEventDriverCached();
+        if(self->touchOnly){source->setTimeoutMS(1000);return;}
         if(!self->down && !hasEventDriver(self,4)) {
             native_hid_input_observed(3,0);
             source->setTimeoutMS(1000);
@@ -464,14 +466,36 @@ public:
 OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
 extern "C" void native_hid_input_observed(unsigned event,int result) {
     if(event<12){hidEvents[event]=hidEvents[event]+1;hidResults[event]=(uint32_t)result;}
-    if(event==2 || (event==6 && (touch19Reports<8 || (touch19Reports&63)==0)) ||
+    if(event==2 || (event==3 && (hidEvents[3]<8 || (hidEvents[3]&31)==0)) ||
+       (event==6 && (touch19Reports<8 || (touch19Reports&63)==0)) ||
        (event==8 && (touch19NoDriver<8 || (touch19NoDriver&31)==0))) {
         IOLog("TOUCH19 event=%u result=%d sink=%u send=%u nodrv=%u rep=%u tseq=%u\n",
             event,result,touch19Sink,touch19Send,touch19NoDriver,touch19Reports,native_touch_seq);
     }
 }
 extern "C" bool native_hid_input_requested(void) {return false;}
-extern "C" void native_hid_live_checkpoint(IOService *device) {(void)device;__asm__ volatile("" ::: "memory");}
+extern "C" void native_hid_live_checkpoint(IOService *device) {
+    static uint32_t checkpointCount;
+    ++checkpointCount;
+    if(checkpointCount==1 || (checkpointCount%30)==0) {
+        int driverLoad=OSKext::loadKextWithIdentifier("com.apple.iokit.IOHIDEventDriver",
+            true,false,kOSKextExcludeNone,kOSKextExcludeNone,nullptr);
+        unsigned children=0;
+        OSIterator *it=device?device->getChildIterator(gIOServicePlane):nullptr;
+        if(it) {
+            while(OSObject *object=it->getNextObject()) {
+                IORegistryEntry *child=OSDynamicCast(IORegistryEntry,object);
+                if(!child)continue;
+                ++children;
+                const OSMetaClass *meta=child->getMetaClass();
+                IOLog("TOUCH19 tree child=%s class=%s\n",child->getName(),meta?meta->getClassName():"-");
+            }
+            OSSafeReleaseNULL(it);
+        }
+        IOLog("TOUCH19 checkpoint n=%u driver-load=%d children=%u\n",checkpointCount,driverLoad,children);
+    }
+    __asm__ volatile("" ::: "memory");
+}
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
 // The original driver matches the keyboard-first combined service. Publish the touch collection there; the separate touch-only service remains available through setTouchOnly().
 extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
