@@ -410,6 +410,7 @@ class NativeHidInput : public IOHIDDevice {
     }
 public:
     void setTouchOnly() {touchOnly=true;}
+    void setTouchEnabled() {touchEnabled=true;}
     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
     OSString *newTransportString() const override {return OSString::withCString(touchOnly?"SPI":"Virtual");}
     OSString *newProductString() const override {return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");}
@@ -433,7 +434,7 @@ public:
         // keyboard. This is a matching property, not a client entitlement.
         if(!setProperty("HIDDefaultBehavior",true))return false;
         unsigned touch=0;
-        touchEnabled=PE_parse_boot_argn("sheng-touch-hid",&touch,sizeof(touch)) && touch==1;
+        if(PE_parse_boot_argn("sheng-touch-hid",&touch,sizeof(touch)) && touch==1)touchEnabled=true;
         // DigitizerCollectionDispatch: IOHIDEventDriver (setDigitizerProperties) reads it up the service plane and then sends each
         // report's fingers as one digitizer collection with a child per finger. Without it a touch screen gets one event per finger,
         // and backboardd takes each as the whole touch set, so no two fingers are ever down together for UIKit (no pinch, no
@@ -472,4 +473,4 @@ extern "C" void native_hid_input_observed(unsigned event,int result) {
 extern "C" bool native_hid_input_requested(void) {return false;}
 extern "C" void native_hid_live_checkpoint(IOService *device) {(void)device;__asm__ volatile("" ::: "memory");}
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
-extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
+// The original driver matches the keyboard-first combined service. Publish the touch collection there; the separate touch-only service remains available through setTouchOnly().`nextern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
