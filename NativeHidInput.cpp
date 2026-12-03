@@ -12,6 +12,8 @@
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOWorkLoop.h>
 #include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOLib.h>
+#include <libkern/c++/OSBoolean.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSIterator.h>
 #include <pexpert/pexpert.h>
@@ -29,6 +31,8 @@ extern "C" {
 extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
 extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
 }
+static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
+static volatile uint32_t hidEvents[12],hidResults[12];
 // Keyboard Application collection ensures the original generic keyboard
 // personality can match. Report 2 carries the Consumer buttons, bit 0 Menu (Home),
 // bit 1 Power, bit 2 Volume Increment, bit 3 Volume Decrement. Report 1 is an
@@ -269,16 +273,18 @@ class NativeHidInput : public IOHIDDevice {
     // watching the seqlock any more (it woke the work loop every 8 ms for nothing).
     static void touchNotify(void *context) {
         NativeHidInput *self=static_cast<NativeHidInput *>(context);
+        touch19Sink=touch19Sink+1;
         if(self && self->inputLoop)self->inputLoop->runAction(&NativeHidInput::touchAction,self);
     }
     static IOReturn touchAction(OSObject *owner,void *,void *,void *,void *) {
         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
+        touch19Send=touch19Send+1;
         self->touchSend();
         return kIOReturnSuccess;
     }
     void touchSend() {
         NativeHidInput *self=this;
-        if(!self->hasEventDriverCached())return;
+        if(!self->hasEventDriverCached()){touch19NoDriver=touch19NoDriver+1;native_hid_input_observed(8,kIOReturnNotReady);return;}
         uint32_t before=native_touch_seq;
         if((before&1) || before==self->lastSeq)return;
         __asm__ volatile("dmb ish":::"memory");
@@ -325,6 +331,7 @@ class NativeHidInput : public IOHIDDevice {
         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
         IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
         OSSafeReleaseNULL(buffer);
+        touch19Reports=touch19Reports+1;
         native_hid_input_observed(6,result);
         native_touch_hid_reports=native_touch_hid_reports+1;
     }
@@ -348,7 +355,20 @@ class NativeHidInput : public IOHIDDevice {
         if(!eventDriverFound) {
             IORegistryEntry *driver=eventDriver(this,4);
             eventDriverFound=driver!=nullptr;
-            if(driver && (touchEnabled || touchOnly))edge::install(driver);
+            if(driver && (touchEnabled || touchOnly)) {
+                edge::install(driver);
+                driver->setProperty("Built-In",kOSBooleanTrue);
+                driver->setProperty("DisplayIntegrated",kOSBooleanTrue);
+                driver->setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
+                driver->setProperty("PrimaryUsage",(unsigned long long)4,32);
+                if(IORegistryEntry *interface=driver->getParentEntry(gIOServicePlane)) {
+                    interface->setProperty("Built-In",kOSBooleanTrue);
+                    interface->setProperty("DisplayIntegrated",kOSBooleanTrue);
+                    interface->setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
+                    interface->setProperty("PrimaryUsage",(unsigned long long)4,32);
+                }
+                IOLog("TOUCH19 drv=1 builtin=1 pp=0d pu=04\n");
+            }
         }
         return eventDriverFound;
     }
@@ -369,7 +389,7 @@ class NativeHidInput : public IOHIDDevice {
     static void tick(OSObject *owner,IOTimerEventSource *source) {
         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return;
         native_hid_live_checkpoint(self);
-        if(self->touchOnly){source->setTimeoutMS(1000);return;}
+        if(self->touchOnly){self->hasEventDriverCached();source->setTimeoutMS(1000);return;}
         if(!self->down && !hasEventDriver(self,4)) {
             native_hid_input_observed(3,0);
             source->setTimeoutMS(1000);
@@ -440,5 +460,15 @@ public:
     void free() override {OSSafeReleaseNULL(inputLoop);IOHIDDevice::free();}
 };
 OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
+extern "C" void native_hid_input_observed(unsigned event,int result) {
+    if(event<12){hidEvents[event]=hidEvents[event]+1;hidResults[event]=(uint32_t)result;}
+    if(event==2 || (event==6 && (touch19Reports<8 || (touch19Reports&63)==0)) ||
+       (event==8 && (touch19NoDriver<8 || (touch19NoDriver&31)==0))) {
+        IOLog("TOUCH19 event=%u result=%d sink=%u send=%u nodrv=%u rep=%u tseq=%u\n",
+            event,result,touch19Sink,touch19Send,touch19NoDriver,touch19Reports,native_touch_seq);
+    }
+}
+extern "C" bool native_hid_input_requested(void) {return false;}
+extern "C" void native_hid_live_checkpoint(IOService *device) {(void)device;__asm__ volatile("" ::: "memory");}
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
 extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
