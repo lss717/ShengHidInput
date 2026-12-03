@@ -473,4 +473,5 @@ extern "C" void native_hid_input_observed(unsigned event,int result) {
 extern "C" bool native_hid_input_requested(void) {return false;}
 extern "C" void native_hid_live_checkpoint(IOService *device) {(void)device;__asm__ volatile("" ::: "memory");}
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
-// The original driver matches the keyboard-first combined service. Publish the touch collection there; the separate touch-only service remains available through setTouchOnly().`nextern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
+// The original driver matches the keyboard-first combined service. Publish the touch collection there; the separate touch-only service remains available through setTouchOnly().
+extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
