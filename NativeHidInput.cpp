@@ -33,6 +33,7 @@ extern "C" {
 extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
 extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
 extern volatile uint32_t native_touch_max_x,native_touch_max_y,native_touch_transform;
+extern volatile uint32_t native_touch_raw_max_x,native_touch_raw_max_y;
 }
 static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
 static volatile uint32_t hidEvents[12],hidResults[12];
@@ -276,9 +277,11 @@ class NativeHidInput : public IOHIDDevice {
         return (unsigned)(((long long)value*32767+maximum/2)/maximum);
     }
     static void transformPoint(int rawX,int rawY,unsigned &x,unsigned &y) {
-        uint32_t maxX=__atomic_load_n(&native_touch_max_x,__ATOMIC_ACQUIRE);
-        uint32_t maxY=__atomic_load_n(&native_touch_max_y,__ATOMIC_ACQUIRE);
-        if(maxX<1000)maxX=30480;if(maxY<1000)maxY=20320;
+        // F12 carries 12-bit sensor coordinates. Control8's 1079x1919 values
+        // are the physical panel extents, not the raw packet denominator.
+        uint32_t maxX=__atomic_load_n(&native_touch_raw_max_x,__ATOMIC_ACQUIRE);
+        uint32_t maxY=__atomic_load_n(&native_touch_raw_max_y,__ATOMIC_ACQUIRE);
+        if(maxX<1000)maxX=4095;if(maxY<1000)maxY=4095;
         x=normalizeAxis(rawX,maxX);y=normalizeAxis(rawY,maxY);
         const uint32_t transform=__atomic_load_n(&native_touch_transform,__ATOMIC_ACQUIRE)&7U;
         if(transform&1U)x=32767U-x;
