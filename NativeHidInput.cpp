@@ -384,7 +384,7 @@ class NativeHidInput : public IOHIDDevice {
             if(driver && (touchEnabled || touchOnly)) {
                 edge::install(driver);
                 IOLog("NATIVE_H912_EDGE_ZONE: installed=%u x_fixed=%d y_fixed=%d\n",
-                      native_touch_edge_stats[0],edge::kEdgeX,edge::kEdgeY);
+                      edge::native_touch_edge_stats[0],edge::kEdgeX,edge::kEdgeY);
                 driver->setProperty("Built-In",kOSBooleanTrue);
                 driver->setProperty("DisplayIntegrated",kOSBooleanTrue);
                 driver->setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
