@@ -440,8 +440,8 @@ public:
     void setTouchOnly() {touchOnly=true;}
     void setTouchEnabled() {touchEnabled=true;}
     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
-    OSString *newTransportString() const override {return OSString::withCString(touchOnly?"SPI":"Virtual");}
-    OSString *newProductString() const override {return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");}
+    OSString *newTransportString() const override {return OSString::withCString(touchOnly?"I2C":"Virtual");}
+    OSString *newProductString() const override {return OSString::withCString(touchOnly?"Synaptics S3320 Touch Screen":"Offline HID input probe");}
     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override {
         if(!out)return kIOReturnBadArgument;
         unsigned char combined[sizeof(descriptor)+sizeof(touchDescriptor)];
@@ -479,6 +479,8 @@ public:
         }
         if(touchOnly||touchEnabled) {
             if(&native_touch_set_sink)native_touch_set_sink(&NativeHidInput::touchNotify,this);
+            IOLog("NATIVE_H913_TOUCH_SERVICE: mode=%s descriptor_bytes=%u\n",
+                  touchOnly?"touch-only":"keyboard+touch",(unsigned)hidDescriptorBytes);
         }
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
         setProperty("OfflineInputProbe",true);
@@ -530,5 +532,7 @@ extern "C" void native_hid_live_checkpoint(IOService *device) {
     __asm__ volatile("" ::: "memory");
 }
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
-// The original driver matches the keyboard-first combined service. Publish the touch collection there; the separate touch-only service remains available through setTouchOnly().
-extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
+// H913: publish the same primary Digitizer/Touch Screen service used by the
+// hardware-verified DinnerABC path. The keyboard-first combined collection is
+// retained as an implementation option but is no longer the touch device.
+extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
