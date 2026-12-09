@@ -33,13 +33,13 @@ extern "C" {
 extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
 extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
 extern volatile uint32_t native_touch_max_x,native_touch_max_y,native_touch_transform;
-extern volatile uint32_t native_legacy_transfer_calls;
 volatile uint32_t native_hid_input_command=0;
 }
-static volatile uint32_t native_h918_home_chord,native_h918_home_auto,native_h918_home_requests;
+static volatile uint32_t native_h918_home_chord,native_h918_home_requests;
 static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
 static volatile uint32_t hidEvents[12],hidResults[12];
 static volatile uint32_t hidDescriptorCalls,hidDescriptorBytes,hidStartCalls;
+static volatile uint32_t native_h918_home_fallback;
 static const char *hidProviderClass="-";
 static volatile int touch19LastRawX,touch19LastRawY,touch19LastX,touch19LastY;
 // Keyboard Application collection ensures the original generic keyboard
@@ -520,26 +520,18 @@ extern "C" void native_hid_input_observed(unsigned event,int result) {
 }
 extern "C" bool native_hid_input_requested(void) {
     static int homeEnabled=-1;
-    static unsigned autoSent, autoDelay;
     if(homeEnabled<0) {
         unsigned enabled=0;
         homeEnabled=(PE_parse_boot_argn("offline-hid-home",&enabled,sizeof(enabled))&&enabled==1)?1:0;
     }
     if(!homeEnabled)return false;
-    if(__atomic_exchange_n(&native_hid_input_command,0,__ATOMIC_ACQ_REL)==1) {
+    const uint32_t command=__atomic_exchange_n(&native_hid_input_command,0,__ATOMIC_ACQ_REL);
+    if(command) {
         unsigned n=__atomic_add_fetch(&native_h918_home_chord,1,__ATOMIC_RELAXED);
-        IOLog("NATIVE_H918_HOME_REQUEST: source=chord n=%u\n",n);
+        if(command==2)__atomic_add_fetch(&native_h918_home_fallback,1,__ATOMIC_RELAXED);
+        IOLog("NATIVE_H918_HOME_REQUEST: source=%s n=%u\n",command==2?"fallback":"chord",n);
         __atomic_add_fetch(&native_h918_home_requests,1,__ATOMIC_RELAXED);
         return true;
-    }
-    if(__atomic_load_n(&native_legacy_transfer_calls,__ATOMIC_ACQUIRE)>=2) {
-        if(autoSent<2 && (autoSent==0 || ++autoDelay>=4)) {
-            ++autoSent; autoDelay=0;
-            unsigned n=__atomic_add_fetch(&native_h918_home_auto,1,__ATOMIC_RELAXED);
-            IOLog("NATIVE_H918_HOME_REQUEST: source=auto n=%u\n",n);
-            __atomic_add_fetch(&native_h918_home_requests,1,__ATOMIC_RELAXED);
-            return true;
-        }
     }
     return false;
 }
