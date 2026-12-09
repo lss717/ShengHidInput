@@ -25,6 +25,7 @@ extern "C" void native_hid_input_observed(unsigned,int);
 extern "C" void native_hid_live_checkpoint(IOService *);
 extern "C" bool native_hid_input_requested(void);
 extern "C" void native_touch_set_sink(void (*)(void *), void *) __attribute__((weak_import));
+extern "C" volatile uint32_t native_hid_key_home_command;
 // Optional hardware buttons fed by the board button driver: a mask of report 2 bits, sent on every change.
 extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *) __attribute__((weak));
 extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *) {}
@@ -34,6 +35,7 @@ extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_
 extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
 extern volatile uint32_t native_touch_max_x,native_touch_max_y,native_touch_transform;
 volatile uint32_t native_hid_input_command=0;
+volatile uint32_t native_hid_key_home_command=0;
 }
 static volatile uint32_t native_h918_home_chord,native_h918_home_requests;
 static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
@@ -267,6 +269,7 @@ class NativeHidInput : public IOHIDDevice {
     IOWorkLoop *inputLoop=nullptr;
     IOTimerEventSource *timer=nullptr;
     bool down=false;
+    bool keyHomeDown=false;
     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
     bool touchEnabled=false;
     // The digitizer is a separate service from the keyboard: backboardd matches digitizers by primary usage page/usage
@@ -435,6 +438,27 @@ class NativeHidInput : public IOHIDDevice {
             return;
         }
         native_hid_input_observed(3,1);
+        if(!self->keyHomeDown &&
+           __atomic_exchange_n(&native_hid_key_home_command,0,__ATOMIC_ACQ_REL)==1) {
+            unsigned char report[]={1,0x0a,0,0x0b,0,0,0,0,0}; // Left GUI + Left Shift + H
+            IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+            IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
+            OSSafeReleaseNULL(buffer);
+            native_hid_input_observed(9,result);
+            self->keyHomeDown=true;
+            source->setTimeoutMS(120);
+            return;
+        }
+        if(self->keyHomeDown) {
+            unsigned char report[]={1,0,0,0,0,0,0,0,0};
+            IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+            IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
+            OSSafeReleaseNULL(buffer);
+            native_hid_input_observed(10,result);
+            self->keyHomeDown=false;
+            source->setTimeoutMS(1000);
+            return;
+        }
         if(!self->down && !native_hid_input_requested()) {source->setTimeoutMS(1000);return;}
         unsigned char report[]={2,static_cast<unsigned char>((self->down?0:1)|self->buttons)};
         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
@@ -510,6 +534,7 @@ OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
 extern "C" void native_hid_input_observed(unsigned event,int result) {
     if(event<12){hidEvents[event]=hidEvents[event]+1;hidResults[event]=(uint32_t)result;}
     if(event==2 || (event==3 && (hidEvents[3]<8 || (hidEvents[3]&31)==0)) ||
+       ((event==4 || event==5 || event==9 || event==10) && hidEvents[event]<8) ||
        (event==6 && (touch19Reports<8 || (touch19Reports&63)==0)) ||
        (event==8 && (touch19NoDriver<8 || (touch19NoDriver&31)==0))) {
         IOLog("TOUCH19 event=%u result=%d sink=%u send=%u nodrv=%u rep=%u tseq=%u raw=%d,%d xf=%d,%d tr=%u\n",
