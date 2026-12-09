@@ -36,7 +36,7 @@ extern volatile uint32_t native_touch_max_x,native_touch_max_y,native_touch_tran
 extern volatile uint32_t native_legacy_transfer_calls;
 volatile uint32_t native_hid_input_command=0;
 }
-static volatile uint32_t native_h918_home_chord,native_h918_home_auto,native_h918_home_requests;
+static volatile uint32_t native_h919_home_chord,native_h919_home_auto,native_h919_home_requests;
 static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
 static volatile uint32_t hidEvents[12],hidResults[12];
 static volatile uint32_t hidDescriptorCalls,hidDescriptorBytes,hidStartCalls;
@@ -527,17 +527,17 @@ extern "C" bool native_hid_input_requested(void) {
     }
     if(!homeEnabled)return false;
     if(__atomic_exchange_n(&native_hid_input_command,0,__ATOMIC_ACQ_REL)==1) {
-        unsigned n=__atomic_add_fetch(&native_h918_home_chord,1,__ATOMIC_RELAXED);
-        IOLog("NATIVE_H918_HOME_REQUEST: source=chord n=%u\n",n);
-        __atomic_add_fetch(&native_h918_home_requests,1,__ATOMIC_RELAXED);
+        unsigned n=__atomic_add_fetch(&native_h919_home_chord,1,__ATOMIC_RELAXED);
+        IOLog("NATIVE_H919_HOME_REQUEST: source=chord n=%u\n",n);
+        __atomic_add_fetch(&native_h919_home_requests,1,__ATOMIC_RELAXED);
         return true;
     }
     if(__atomic_load_n(&native_legacy_transfer_calls,__ATOMIC_ACQUIRE)>=2) {
         if(autoSent<2 && (autoSent==0 || ++autoDelay>=4)) {
             ++autoSent; autoDelay=0;
-            unsigned n=__atomic_add_fetch(&native_h918_home_auto,1,__ATOMIC_RELAXED);
-            IOLog("NATIVE_H918_HOME_REQUEST: source=auto n=%u\n",n);
-            __atomic_add_fetch(&native_h918_home_requests,1,__ATOMIC_RELAXED);
+            unsigned n=__atomic_add_fetch(&native_h919_home_auto,1,__ATOMIC_RELAXED);
+            IOLog("NATIVE_H919_HOME_REQUEST: source=auto n=%u\n",n);
+            __atomic_add_fetch(&native_h919_home_requests,1,__ATOMIC_RELAXED);
             return true;
         }
     }
