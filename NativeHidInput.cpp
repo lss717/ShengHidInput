@@ -89,8 +89,10 @@ static void install(IORegistryEntry *) {}
 #else
 enum {kSlots=256,kDispatch=198,kGetType=18,kGetInteger=23,kSetInteger=24,kGetFixed=25,kContacts=256};
 enum : uint32_t {kDigitizer=11,kX=0xB0000,kY=0xB0001,kIndex=0xB0005,kMask=0xB0007,kTouch=0xB0009,kMaskTouch=2,kFromEdgeTip=0x800};
-// 48 panel pixels of 3048 x 2032 (the sweet reference uses 48 px), in the driver's normalised IOFixed coordinates.
-static const int32_t kEdgeX=48*65536/3048,kEdgeY=48*65536/2032;
+// H912: the 48-pixel panel threshold was below the observed first swipe-up
+// sample at y=1825/1919. Keep the horizontal zone unchanged and use a bounded
+// 120-display-pixel vertical activation band for the Home gesture.
+static const int32_t kEdgeX=48*65536/3048,kEdgeY=120*65536/1919;
 #if __has_feature(ptrauth_calls)
 static void (*originalDispatch)(IOService *,OSObject *,IOOptionBits);
 #else
@@ -131,8 +133,9 @@ static bool mark(void *child) {
     if((mask&kMaskTouch) && touch) {   // the contact begins: its position now decides
         const int32_t x=call<int32_t,uint32_t,IOOptionBits>(child,kGetFixed,kDivGetFixed,kX,0),y=call<int32_t,uint32_t,IOOptionBits>(child,kGetFixed,kDivGetFixed,kY,0);
         fromEdge[index]=x<kEdgeX || x>65536-kEdgeX || y<kEdgeY || y>65536-kEdgeY;
-        native_touch_edge_stats[1]=native_touch_edge_stats[1]+1;
+        const uint32_t contact=__atomic_add_fetch(&native_touch_edge_stats[1],1,__ATOMIC_RELAXED);
         if(fromEdge[index])native_touch_edge_stats[2]=native_touch_edge_stats[2]+1;
+        if(contact<=4)IOLog("NATIVE_H912_EDGE_CONTACT: n=%u x=%d y=%d edge=%u\n",contact,x,y,fromEdge[index]);
     }
     const bool edged=fromEdge[index];
     if(edged)call<void,uint32_t,int32_t,IOOptionBits>(child,kSetInteger,kDivSetInteger,kMask,(int32_t)(mask|kFromEdgeTip),0);
@@ -380,6 +383,8 @@ class NativeHidInput : public IOHIDDevice {
             eventDriverFound=driver!=nullptr;
             if(driver && (touchEnabled || touchOnly)) {
                 edge::install(driver);
+                IOLog("NATIVE_H912_EDGE_ZONE: installed=%u x_fixed=%d y_fixed=%d\n",
+                      native_touch_edge_stats[0],edge::kEdgeX,edge::kEdgeY);
                 driver->setProperty("Built-In",kOSBooleanTrue);
                 driver->setProperty("DisplayIntegrated",kOSBooleanTrue);
                 driver->setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
