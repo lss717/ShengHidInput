@@ -32,16 +32,12 @@ extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *) {}
 extern "C" {
 extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
 extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
+extern volatile uint32_t native_touch_max_x,native_touch_max_y,native_touch_transform;
 }
 static volatile uint32_t touch19Sink,touch19Send,touch19NoDriver,touch19Reports;
 static volatile uint32_t hidEvents[12],hidResults[12];
 static volatile uint32_t hidDescriptorCalls,hidDescriptorBytes,hidStartCalls;
 static const char *hidProviderClass="-";
-// H901: the shipped OP5 Android driver inverts both raw axes before Android's
-// input layer (points.x=1079-points.x, points.y=1919-points.y). DinnerABC's
-// Windows INF independently records InvertXAxis=1, InvertYAxis=1, SwapAxes=0.
-// Keep the mask configurable but default to the stock physical mapping.
-static volatile uint32_t gH901TouchTransform=3;
 static volatile int touch19LastRawX,touch19LastRawY,touch19LastX,touch19LastY;
 // Keyboard Application collection ensures the original generic keyboard
 // personality can match. Report 2 carries the Consumer buttons, bit 0 Menu (Home),
@@ -280,8 +276,11 @@ class NativeHidInput : public IOHIDDevice {
         return (unsigned)(((long long)value*32767+maximum/2)/maximum);
     }
     static void transformPoint(int rawX,int rawY,unsigned &x,unsigned &y) {
-        x=normalizeAxis(rawX,30480);y=normalizeAxis(rawY,20320);
-        const uint32_t transform=__atomic_load_n(&gH901TouchTransform,__ATOMIC_ACQUIRE)&7U;
+        uint32_t maxX=__atomic_load_n(&native_touch_max_x,__ATOMIC_ACQUIRE);
+        uint32_t maxY=__atomic_load_n(&native_touch_max_y,__ATOMIC_ACQUIRE);
+        if(maxX<1000)maxX=30480;if(maxY<1000)maxY=20320;
+        x=normalizeAxis(rawX,maxX);y=normalizeAxis(rawY,maxY);
+        const uint32_t transform=__atomic_load_n(&native_touch_transform,__ATOMIC_ACQUIRE)&7U;
         if(transform&1U)x=32767U-x;
         if(transform&2U)y=32767U-y;
         if(transform&4U){const unsigned t=x;x=y;y=t;}
@@ -457,12 +456,6 @@ public:
         if(!setProperty("HIDDefaultBehavior",true))return false;
         unsigned touch=0;
         if(PE_parse_boot_argn("sheng-touch-hid",&touch,sizeof(touch)) && touch==1)touchEnabled=true;
-        uint32_t transform=3;
-        if(PE_parse_boot_argn("cheeseburger-touch-transform",&transform,sizeof(transform))){
-            transform&=7U;
-        }
-        __atomic_store_n(&gH901TouchTransform,transform,__ATOMIC_RELEASE);
-        IOLog("NATIVE_H901_TOUCH_TRANSFORM: transform=%u\n",transform);
         // DigitizerCollectionDispatch: IOHIDEventDriver (setDigitizerProperties) reads it up the service plane and then sends each
         // report's fingers as one digitizer collection with a child per finger. Without it a touch screen gets one event per finger,
         // and backboardd takes each as the whole touch set, so no two fingers are ever down together for UIKit (no pinch, no
@@ -499,7 +492,7 @@ extern "C" void native_hid_input_observed(unsigned event,int result) {
         IOLog("TOUCH19 event=%u result=%d sink=%u send=%u nodrv=%u rep=%u tseq=%u raw=%d,%d xf=%d,%d tr=%u\n",
             event,result,touch19Sink,touch19Send,touch19NoDriver,touch19Reports,native_touch_seq,
             touch19LastRawX,touch19LastRawY,touch19LastX,touch19LastY,
-            __atomic_load_n(&gH901TouchTransform,__ATOMIC_ACQUIRE));
+            __atomic_load_n(&native_touch_transform,__ATOMIC_ACQUIRE));
     }
 }
 extern "C" bool native_hid_input_requested(void) {return false;}
