@@ -138,7 +138,14 @@ static bool mark(void *child) {
         if(contact<=4)IOLog("NATIVE_H912_EDGE_CONTACT: n=%u x=%d y=%d edge=%u\n",contact,x,y,fromEdge[index]);
     }
     const bool edged=fromEdge[index];
-    if(edged)call<void,uint32_t,int32_t,IOOptionBits>(child,kSetInteger,kDivSetInteger,kMask,(int32_t)(mask|kFromEdgeTip),0);
+        uint32_t appliedMask=mask;
+        if(edged) {
+            call<void,uint32_t,int32_t,IOOptionBits>(child,kSetInteger,kDivSetInteger,kMask,(int32_t)(mask|kFromEdgeTip),0);
+            appliedMask=(uint32_t)call<int32_t,uint32_t,IOOptionBits>(child,kGetInteger,kDivGetInteger,kMask,0);
+        }
+        if(native_touch_edge_stats[1]<=4)
+            IOLog("NATIVE_H914_EDGE_MASK: n=%u before=%08x after=%08x tip_bit=%u\n",
+                  native_touch_edge_stats[1],mask,appliedMask,(appliedMask&kFromEdgeTip)!=0);
     if(!touch && (mask&kMaskTouch))fromEdge[index]=false;   // the lift keeps the bit; the next contact with this index starts fresh
     return edged;
 }
@@ -479,7 +486,7 @@ public:
         }
         if(touchOnly||touchEnabled) {
             if(&native_touch_set_sink)native_touch_set_sink(&NativeHidInput::touchNotify,this);
-            IOLog("NATIVE_H913_TOUCH_SERVICE: mode=%s descriptor_bytes=%u\n",
+            IOLog("NATIVE_H914_TOUCH_SERVICE: mode=%s descriptor_bytes=%u\n",
                   touchOnly?"touch-only":"keyboard+touch",(unsigned)hidDescriptorBytes);
         }
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
@@ -532,7 +539,7 @@ extern "C" void native_hid_live_checkpoint(IOService *device) {
     __asm__ volatile("" ::: "memory");
 }
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
-// H913: publish the same primary Digitizer/Touch Screen service used by the
-// hardware-verified DinnerABC path. The keyboard-first combined collection is
-// retained as an implementation option but is no longer the touch device.
-extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
+// H914: restore the keyboard-first combined service, which H912 proved can
+// deliver taps and horizontal swipes. Keep edge-mask readback to distinguish
+// wrapper failure from a later consumer failure.
+extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchEnabled();return device;}
