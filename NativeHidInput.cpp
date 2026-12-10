@@ -387,6 +387,8 @@ class NativeHidInput : public IOHIDDevice {
         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
         IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
         OSSafeReleaseNULL(buffer);
+        IOLog("NATIVE_BUTTON_STATUS: source=hid event=submit mask=%x power=%u volume-up=%u volume-down=%u report=02%02x result=0x%x\n",
+              self->buttons,(self->buttons>>1)&1u,(self->buttons>>2)&1u,(self->buttons>>3)&1u,report[1],result);
         native_hid_input_observed(4,result);
         return kIOReturnSuccess;
     }
@@ -444,6 +446,7 @@ class NativeHidInput : public IOHIDDevice {
             IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
             IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
             OSSafeReleaseNULL(buffer);
+            IOLog("NATIVE_HOME_STATUS: source=keyboard event=press report=020a000b result=0x%x\n",result);
             native_hid_input_observed(9,result);
             self->keyHomeDown=true;
             source->setTimeoutMS(120);
@@ -454,6 +457,7 @@ class NativeHidInput : public IOHIDDevice {
             IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
             IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
             OSSafeReleaseNULL(buffer);
+            IOLog("NATIVE_HOME_STATUS: source=keyboard event=release report=02000000 result=0x%x\n",result);
             native_hid_input_observed(10,result);
             self->keyHomeDown=false;
             source->setTimeoutMS(1000);
@@ -464,6 +468,8 @@ class NativeHidInput : public IOHIDDevice {
         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
         IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
         OSSafeReleaseNULL(buffer);
+        IOLog("NATIVE_HOME_STATUS: source=consumer event=%s report=02%02x result=0x%x\n",
+              self->down?"release":"press",report[1],result);
         native_hid_input_observed(self->down?5:4,result);
         // Always attempt release, even if down returned an error: input must
         // never be left pressed by an ambiguous report completion.
@@ -554,6 +560,7 @@ extern "C" bool native_hid_input_requested(void) {
     if(command) {
         unsigned n=__atomic_add_fetch(&native_h918_home_chord,1,__ATOMIC_RELAXED);
         if(command==2)__atomic_add_fetch(&native_h918_home_fallback,1,__ATOMIC_RELAXED);
+        IOLog("NATIVE_HOME_STATUS: source=%s event=request command=%u n=%u\n",command==2?"fallback":"chord",command,n);
         IOLog("NATIVE_H918_HOME_REQUEST: source=%s n=%u\n",command==2?"fallback":"chord",n);
         __atomic_add_fetch(&native_h918_home_requests,1,__ATOMIC_RELAXED);
         return true;
